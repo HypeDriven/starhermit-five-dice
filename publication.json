@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:00.304028+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:40:33.926078+00:00",
+    "coverArtUpdatedAt": "2026-12-01T19:33:19.805501+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:40:33.916498+00:00",
+      "deployedAt": "2026-12-01T19:33:19.791316+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Roll five dice, hold your best results, and choose scoring categories to build the highest total.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:40:34.264Z",
-  "sourceCommit": "b90839eb25dac752bb66feea81f2536586f942f0",
-  "bytesReceived": 5916260,
-  "archiveSha256": "9f49f16c57e6fbb32ee2e699080b7fb4d305672b5072826a10ff0bd1a60bb9fc",
+  "publishedAt": "2026-12-01T19:33:20.067Z",
+  "sourceCommit": "462932000964ce4ac2b44ad4c5a045b85942414a",
+  "bytesReceived": 5916145,
+  "archiveSha256": "71a74f609cc740cd25720eb6ec274e2983d32d0fb0754dbfb122f83f45680182",
   "indexSha256": "37bd0187b00a35bd197449362f421d521798a122c465df2a8f374b3dc653e06a",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 5916260,
+    "bytesReceived": 5916145,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
