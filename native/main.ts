@@ -28,12 +28,14 @@ import { withLanguageRender as __l10nRender } from "./l10n/menu.ts";
 import { strings, clipboard, frame, levelSettings, onFixedUpdate, onPreferencesChange, onQuit, onRender, onResume, onStart, onSuspend, onUpdate, preferences, setFixedRate } from "starhermit:engine";
 import { onAction, onPointerButton, onTouch, vibrate } from "starhermit:input";
 import * as ui from "starhermit:ui";
-import { onSessionEnded, requestSignIn } from "starhermit:platform";
+import { launchContext, onSessionEnded, requestSignIn } from "starhermit:platform";
 import { Session, clock } from "../js/session.js";
-import { JOURNEY, PRACTICE_DIFFICULTIES, STAGE_NAMES, TRAILS, dailyForDate, getTheme, practiceDef, validateContent } from "../js/content.js";
-import { currentPlayer, getCategory } from "../js/rules.js";
+import { JOURNEY, PRACTICE_DIFFICULTIES, STAGE_NAMES, TRAILS, dailyForDate, getTheme, practiceDef, scorecardDef, validateContent, quickDef } from "../js/content.js";
+import { parOf } from "../js/ai.js";
+import { canHold, canRoll, cardTotals, checkScore, currentPlayer, getCategory, previewScores } from "../js/rules.js";
 import { ACHIEVEMENTS, applyResult, localBoard, pushResult } from "../js/progress.js";
 import * as audio from "./audio.ts";
+import * as online from "./online.ts";
 import { N, T } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import { lookFor } from "./quality.ts";
@@ -42,23 +44,27 @@ import { drawScreens } from "./screens.ts";
 import { applyTheme, initStyles } from "./style.ts";
 
 // -- the shapes this client reads ------------------------------------------------------------
-export interface Player { name: string; isAI: boolean; difficulty: string | null; scores: Record<string, number | null>; invalid: number }
+export interface Player { name: string; isAI: boolean; difficulty: string | null; scores: Record<string, number | null>; invalid: number; bankedRolls?: number }
 export interface State {
   status: string; terminalReason: string | null; clock: number; round: number; current: number; rollsLeft: number;
   dice: number[]; held: boolean[]; hasRolled: boolean; rollsPerTurn: number; disabledCategories: string[];
+  card?: string; feverRounds?: number[];
   goal: { type: string; target?: number }; limits: { totalMs: number | null }; players: Player[];
 }
 export interface Def {
   id: string; name: string; mode: string; seed: string; players: { name: string; isAI?: boolean; difficulty?: string }[];
   assists: { undo: boolean; hints: boolean }; ranked: boolean; trail?: string; stage?: number; mastery?: boolean; day?: string;
   goal?: { type: string; target?: number }; par?: { score: number }; blurb?: string;
+  card?: string; feverRounds?: number[];
   tutorial?: { steps: { require: { type: string; category?: string }; text: string }[] };
 }
 export interface ResultRecord {
   contentId: string; mode: string; status: string; reason: string; invalid: number; durationMs: number;
+  at?: number; seat?: number;
   score: { upper: number; bonus: number; lower: number; grand: number };
   rankings: { player: number; name: string; grand: number; upper: number; bonus: number; lower: number }[];
 }
+export interface ArchivedResult extends ResultRecord { cards?: Record<string, number | null>[] }
 interface SessionApi {
   machine: string; def: Def | null; state: State | null;
   startRound(def: Def): void; beginActive(): void; pause(reason?: string): void; resume(): void; background(): void;
@@ -72,7 +78,7 @@ interface SessionApi {
 }
 type Ev = Record<string, unknown> & { type: string };
 
-export type Modal = "title" | "practice" | "learn" | "journey" | "challenges" | "help" | "settings" | "profile" | "pause" | "results" | "confirm";
+export type Modal = "title" | "practice" | "scorecards" | "online" | "learn" | "journey" | "challenges" | "help" | "settings" | "profile" | "archive" | "archive-card" | "pause" | "results" | "confirm";
 
 const STEP_MS = 1000 / 60;
 let fixedMs = 0;
@@ -93,23 +99,32 @@ export const app = {
   results: null as { record: ResultRecord; won: boolean; newly: string[] } | null,
   lb: null as null | "posting" | platform.Posted,
   board: null as null | { key: string; label: string; entries: platform.BoardEntry[] | null; source: string },
+  archived: null as ArchivedResult | null,
+  archiveSeat: 0,
+  scorecard: "american",
+  fever: false,
   drawer: null as null | "left" | "right",
   focusDie: 0,
+  /** The category the last rival score filled (highlighted on the card until the next turn of mine). */
+  lastRival: null as null | { player: number; cat: string },
+  /** A stage-banner line (a big hand, or the race after you score). Not a toast: toasts cover the buttons. */
+  flash: null as null | { text: string; until: number },
   /** The stage's rectangle this frame (logical px, window coordinates). */
   stage: { x: 0, y: 0, w: 1, h: 1 },
   guestName: "Guest",
 };
-export let results: unknown[] = [];
+export let results: ArchivedResult[] = [];
 
 // ------------------------------------------------------------------ helpers
 export const now = (): number => fixedMs;
 export function announce(text: string): void { if (text) ui.announce(String(text).slice(0, 500)); }
-/** ui.js toast(): one at a time, 2.6 s by default, 96 px past the stack's 16 px margin (clears the action tray). */
+/** ui.js toast(): one at a time, 2.6 s by default. Offset clears the dice, the action row and the quick picks. */
 let lastToast: ReturnType<NonNullable<typeof ui.toast>> | null = null;
 export function toast(text: string, ms = 2600): void {
   lastToast?.dismiss();
-  lastToast = ui.toast!(text, { duration: ms / 1000, style: "toast", dismissible: false, announce: false, position: "bottom", offset: 96 });
+  lastToast = ui.toast!(text, { duration: ms / 1000, style: "toast", dismissible: false, announce: false, position: "bottom", offset: 280 });
 }
+function flash(text: string, ms: number): void { app.flash = { text, until: fixedMs + pace(ms) }; }
 function haptic(ms: number): void { if (options.haptics) { try { vibrate(ms); } catch { /* no motor */ } } }
 const CVD: Record<string, { select: string; legal: string }> = {
   // Colour-vision-safe selection and legal-move colours (always with shape/label cues as well).
@@ -141,6 +156,10 @@ export function openModal(m: Modal): void {
 /** The top overlay closed: back to the one under it (a menu from the title returns to the title). */
 export function closeModal(): void {
   const was = app.modals.pop();
+  if (was === "online") {
+    online.leaveLobby();
+    if (online.link.id && !app.hud) online.disconnect();
+  }
   if (was === "confirm") app.confirm = null;
   app.modalOpened = frame().frame;
   ui.setFocus(null);
@@ -148,6 +167,13 @@ export function closeModal(): void {
 }
 function clearModals(): void { app.modals.length = 0; app.confirm = null; }
 export function showTitle(): void {
+  online.disconnect();
+  online.leaveLobby();
+  if (session.def?.mode === "online") {
+    session.state = null;
+    session.def = null;
+    session.machine = "title";
+  }
   clearModals();
   setHud(false);
   openModal("title");
@@ -180,6 +206,8 @@ export function defTitle(def: Def | null): string {
   return T(def.name);
 }
 export function startContent(def: Def): void {
+  online.disconnect();
+  online.leaveLobby();
   clearModals();
   app.countdown = null;
   app.results = null;
@@ -190,6 +218,10 @@ export function startContent(def: Def): void {
 export function practice(opts: { difficulty: string; humans?: number; aiOpponents?: number }): Def {
   return practiceDef({ ...opts, seed: `practice:${opts.difficulty}:${Math.floor(platform.nowMs()).toString(36)}` }) as Def;
 }
+export function createScorecard(opts: { card: string; difficulty: string; humans: number; aiOpponents: number; fever: boolean }): Def {
+  return scorecardDef({ ...opts, seed: `scorecard:${opts.card}:${Math.floor(platform.nowMs()).toString(36)}` }) as Def;
+}
+export function startQuick(): void { startContent(quickDef(`quick:${Math.floor(platform.nowMs()).toString(36)}`) as Def); }
 export function startDaily(): void { startContent(dailyForDate(new Date(platform.nowMs())) as Def); }
 export function dailyDef(): Def { return dailyForDate(new Date(platform.nowMs())) as Def; }
 export function resumeSaved(): void {
@@ -199,10 +231,88 @@ export function resumeSaved(): void {
   openModal("pause");
 }
 
+export function openLobby(): void {
+  online.disconnect();
+  showTitle();
+  openModal("online");
+  online.enterLobby(openOnlineTable);
+}
+export function openOnlineTable(id: string): void {
+  stopClockTicker();
+  cancel(aiTimer);
+  app.countdown = null;
+  app.results = null;
+  online.leaveLobby();
+  if (!app.modals.includes("online")) openModal("online");
+  try {
+    online.connect(id, receiveOnline, (closed) => {
+      if (closed) openLobby();
+      toast(T("The online table could not be reached."));
+    });
+  } catch {
+    openLobby();
+    toast(T("The online table could not be reached."));
+  }
+}
+function receiveOnline(view: online.TableView, first: boolean): void {
+  const seat = online.link.seat;
+  session.state = view.table;
+  if (first) {
+    const name = { async: N("Play and wait"), ranked: N("Ranked table"), friends: N("Friends table"),
+      championship: N("Championship"), survivor: N("Survivor blitz") }[view.mode];
+    session.def = {
+      id: online.link.id!, name,
+      mode: "online", seed: "", players: view.table.players.map(({ name }) => ({ name })),
+      ranked: view.mode === "ranked", assists: { undo: false, hints: false },
+    };
+    session.machine = "active";
+    clearModals();
+    setHud(true);
+    render.updateState(view.table);
+  }
+  for (const event of view.events) onEvent({ type: "game-event", event, state: view.table });
+  if (!view.events.length) render.updateState(view.table);
+  if ((view.contest?.finished ?? (view.table.status === "finished")) && !app.results) {
+    const won = view.winner === seat;
+    const record: ResultRecord = {
+      contentId: session.def!.id, mode: "online", status: won ? "won" : "lost", reason: view.table.terminalReason ?? "",
+      invalid: view.table.players[seat]!.invalid, durationMs: view.table.clock, seat: view.contest?.standing ?? seat,
+      score: cardTotals(view.table, seat), rankings: view.rankings ?? [],
+    };
+    lastAchievements = [];
+    audio.result(won);
+    showResults(record, won);
+  }
+}
+export function humanTurn(): boolean { return online.link.id ? online.canAct() : session.isHumanTurn(); }
+export function mySeat(): number { return online.link.id ? online.link.seat : 0; }
+function sendOnline(type: "roll" | "hold" | "score" | "resign", data?: { index?: number; category?: string }): void {
+  const state = online.link.view?.table;
+  if (!state || (type !== "resign" && !online.canAct())) { toast(T("Wait for your turn.")); return; }
+  if (type === "roll" && !canRoll(state)) { toast(invalidText("no-rolls-left")); return; }
+  if (type === "hold" && !canHold(state, data?.index)) {
+    toast(invalidText(state.hasRolled ? "no-rolls-left" : "must-roll-first"));
+    return;
+  }
+  if (type === "score") {
+    const check = checkScore(state, data?.category);
+    if (!check.ok) { toast(invalidText(check.reason ?? "")); return; }
+  }
+  if (!online.command(type, data)) toast(T("Wait for your turn."));
+}
+
 function guard(fn: () => void): void { audio.uiClick(); fn(); }
-export function tryRoll(): void { guard(() => { const r = session.roll(); if (r.error === "not-your-turn") toast(T("Wait for your turn.")); }); }
-export function tryHold(i: number): void {
+export function tryRoll(): void {
   guard(() => {
+    if (online.link.id) { sendOnline("roll"); return; }
+    const r = session.roll();
+    if (r.error === "not-your-turn") toast(T("Wait for your turn."));
+  });
+}
+export function tryHold(i: number): void {
+  if (i >= (session.state?.dice.length ?? 0)) return;
+  guard(() => {
+    if (online.link.id) { sendOnline("hold", { index: i }); return; }
     const r = session.toggleHold(i);
     if (r?.error === "not-your-turn") toast(T("Wait for your turn."));
     else if (r?.error === "lesson-gated") { /* the banner explains */ }
@@ -211,14 +321,16 @@ export function tryHold(i: number): void {
 }
 export function tryScore(cat: string): void {
   guard(() => {
+    const score = (): void => { if (online.link.id) sendOnline("score", { category: cat }); else session.scoreCategory(cat); };
+    const c = getCategory(cat) as { name: string } | null;
     if (options.holdToConfirm) {
-      const c = getCategory(cat) as { name: string } | null;
-      confirm(() => T("Score {cat}?", { cat: T(c?.name ?? cat) }), () => { session.scoreCategory(cat); });
-    } else session.scoreCategory(cat);
+      confirm(() => T("Score {cat}?", { cat: T(c?.name ?? cat) }), score);
+    } else score();
   });
 }
-export function tryHint(): void { session.hint(); }
+export function tryHint(): void { if (!online.link.id) session.hint(); }
 export function tryUndo(): void {
+  if (online.link.id) return;
   const r = session.undo();
   if (r.error) toast(T("Undo is not available here."));
   else {
@@ -231,6 +343,7 @@ export function cycleCamera(): void {
   platform.setOption("cameraTilt", order[(order.indexOf(options.cameraTilt) + 1) % order.length]!);
 }
 export function giveUp(): void {
+  if (online.link.id) { sendOnline("resign"); return; }
   const r = session.giveUp();
   if (r.error) toast(T("Nothing to leave."));
 }
@@ -238,6 +351,7 @@ export function leaveTable(): void {
   confirm(() => T("Leave this table? The round will be recorded as a forfeit."), () => giveUp());
 }
 export function togglePause(): void {
+  if (online.link.id) { openModal("pause"); return; }
   if (session.machine === "active" || session.machine === "tutorial") {
     session.pause("user");
     clearModals();
@@ -247,11 +361,12 @@ export function togglePause(): void {
     session.resume();
   }
 }
-export function resumeTable(): void { clearModals(); session.resume(); }
+export function resumeTable(): void { clearModals(); if (!online.link.id) session.resume(); }
 /** Keyboard / pad die focus (ui.js moveDieFocus). */
 export function moveDieFocus(delta: number): void {
   if (!session.state) return;
-  app.focusDie = (app.focusDie + delta + 5) % 5;
+  const count = session.state.dice.length;
+  app.focusDie = (app.focusDie + delta + count) % count;
   ui.setFocus(`die-${app.focusDie}`);
 }
 
@@ -275,12 +390,13 @@ const pace = (ms: number): number => (options.timingAssist ? ms * 1.6 : ms);
 // AI turns: presentation-paced, every command still flows through the session's validated dispatch path.
 let aiTimer = 0;
 function scheduleAI(): void {
+  if (online.link.id) return;
   cancel(aiTimer);
   if (!session.state || session.state.status !== "active") return;
   if (session.machine !== "active" && session.machine !== "tutorial") return;
   const cmds = session.aiCommands();
   if (!cmds || !cmds.length) return;
-  aiTimer = after(pace(reduced() ? 120 : 650), () => {
+  aiTimer = after(pace(reduced() ? 120 : 1500), () => {
     if (session.machine !== "active" && session.machine !== "tutorial") return;
     let done = false;
     for (const cmd of cmds) {
@@ -308,7 +424,8 @@ function startClockTicker(): void {
 function stopClockTicker(): void { cancel(ticker); ticker = 0; }
 
 function runCountdown(): void {
-  if (reduced()) { session.beginActive(); scheduleAI(); return; }
+  // Only a table against the clock counts down; the others start at once.
+  if (reduced() || session.state?.limits.totalMs == null) { session.beginActive(); scheduleAI(); return; }
   app.countdown = 3;
   announce(T("Table ready. Starting in 3."));
   audio.countdownTick();
@@ -379,18 +496,37 @@ function onEvent(e: Ev): void {
       else if (ev.type === "hold") render.updateState(st, { animate: true });
       else render.updateState(st, {});
       if (ev.type === "score") {
-        const who = st.players[ev.player!]!.name;
+        const scorer = st.players[ev.player!]!;
+        const who = scorer.name;
+        if (app.drawer === "left" && (online.link.id ? ev.player === mySeat() : !scorer.isAI)) app.drawer = null;
         const vars = { name: playerName(who), n: ev.points!, cat: catName(ev.category!) };
-        announce(who === "You" ? T("You scored {n} on {cat}", vars) : T("{name} scored {n} on {cat}", vars));
-        if (ev.player === 0) haptic(30);
+        announce((online.link.id ? ev.player === mySeat() : who === "You") ? T("You scored {n} on {cat}", vars) : T("{name} scored {n} on {cat}", vars));
+        if (ev.player === mySeat()) haptic(30);
+        if (ev.player !== mySeat()) app.lastRival = { player: ev.player!, cat: ev.category! };
+        else app.lastRival = null;
+        if (ev.player === mySeat()) {
+          // The race stays on the stage banner, above the buttons: "Open Snow  +18    You 53 – 50 Bram".
+          if (st.players.length === 2 && !online.link.id) {
+            const mine = cardTotals(st, mySeat()).grand, theirs = cardTotals(st, 1 - mySeat()).grand;
+            flash(`${catName(ev.category!)}  +${ev.points}    ${playerName(st.players[mySeat()]!.name)} ${mine} – ${theirs} ${playerName(st.players[1 - mySeat()]!.name)}`, 2600);
+          }
+        }
+        else if (scorer.isAI) toast(T("{name} scored {n} on {cat}", vars), 3200);
       } else if (ev.type === "invalid") {
         announce(T("Invalid action: {reason}", { reason: invalidText(String(ev.reason)) }));
         toast(invalidText(String(ev.reason)));
       } else if (ev.type === "turn") {
         const who = st.players[ev.player!]!.name;
-        announce(who === "You" ? T("Your turn") : T("{name}'s turn", { name: playerName(who) }));
+        announce((online.link.id ? ev.player === mySeat() : who === "You") ? T("Your turn") : T("{name}'s turn", { name: playerName(who) }));
         scheduleAI();
-      } else if (ev.type === "roll" && ev.player === 0) haptic(12);
+      } else if (ev.type === "roll" && ev.player === mySeat()) {
+        haptic(12);
+        // A made big hand gets a flourish before it is scored.
+        const pv = previewScores(st) as Record<string, number>;
+        const big = Object.entries(pv).filter(([id, n]) => n > 0 && n >= parOf(id) + 6 && (getCategory(id) as { kind: string }).kind !== "face")
+          .sort((a, b) => b[1] - a[1])[0];
+        if (big && humanTurn()) { haptic(40); flash(`${catName(big[0])}  +${big[1]}!`, 1800); }
+      }
       break;
     }
     case "round-end": stopClockTicker(); break;
@@ -432,7 +568,8 @@ function onEvent(e: Ev): void {
 // ------------------------------------------------------------------ results, progression, the boards
 let lastAchievements: string[] = [];
 platform.local.recordResult = (result: unknown): void => {
-  results = pushResult(results, result);
+  const cards = session.state?.players.map(({ scores }) => ({ ...scores }));
+  results = pushResult(results, { ...(result as ResultRecord), cards });
   platform.local.saveLocal(platform.RESULTS_KEY, results);
   lastAchievements = applyResult(platform.progress(), result, platform.todayUTC(), Math.floor(platform.nowMs()));
   platform.saveProgress();
@@ -450,7 +587,7 @@ function showResults(record: ResultRecord, won: boolean): void {
   clearModals();
   openModal("results");
   // StarHermit high-score board: the finished card's grand total (signed in; not lessons or forfeits).
-  if (record.mode !== "learn" && record.reason !== "gave-up" && platform.signedIn()) {
+  if (record.mode !== "learn" && record.mode !== "scorecard" && record.mode !== "online" && record.reason !== "gave-up" && platform.signedIn()) {
     app.lb = "posting";
     const mine = app.results;
     void platform.postLeaderboard(record.score.grand).then((p) => { if (app.results === mine) app.lb = p; });
@@ -473,6 +610,13 @@ export function nextStage(): Def | null {
 export function playAgain(): void {
   const def = session.def;
   if (!def) return;
+  if (def.id === "quick-table") { startQuick(); return; }
+  if (def.card) {
+    startContent(createScorecard({ card: def.card, fever: !!def.feverRounds,
+      difficulty: def.players.find((p) => p.isAI)?.difficulty ?? "hearth",
+      humans: def.players.filter((p) => !p.isAI).length, aiOpponents: def.players.filter((p) => p.isAI).length }));
+    return;
+  }
   startContent(def.mode === "practice" ? practice({ difficulty: def.id.split("-")[1] || "hearth", humans: def.players.filter((p) => !p.isAI).length, aiOpponents: def.players.filter((p) => p.isAI).length }) : def);
 }
 /** Profile & Scores: loads a board (this device's tables; signed in, the global high-score board). */
@@ -593,6 +737,7 @@ let wasSignedIn = false;
 platform.onPlayer(() => {
   if (wasSignedIn && !platform.signedIn()) toast(strings.t("starhermit.signedOut"));
   wasSignedIn = platform.signedIn();
+  if (wasSignedIn && topModal() === "online" && !online.link.id) online.enterLobby(openOnlineTable);
 });
 audio.onCaption((key, vars) => { if (options.captions) app.caption = { text: T(key, vars), until: fixedMs + pace(2600) }; });
 
@@ -614,6 +759,8 @@ onStart(() => {
   const problems = validateContent() as unknown[];
   if (problems.length) console.warn(`Content validation: ${problems.length} problem(s): ${JSON.stringify(problems).slice(0, 400)}`);
   showTitle();
+  const sessionId = launchContext()?.sessionId;
+  if (sessionId && platform.signedIn()) openOnlineTable(sessionId);
   if (session.hasSnapshot()) toast(T("A saved table is waiting — Resume from the title menu."));
 });
 onPreferencesChange((p) => render.setReducedMotion(p.reducedMotion));
@@ -623,13 +770,20 @@ onSuspend(() => {
   hidden = true;
   audio.setSuspended(true);
   // Backgrounding pauses solo simulation and keeps the snapshot (main.js visibilitychange).
-  session.background();
-  session.saveSnapshot();
-  if (app.hud && session.machine === "paused" && !topModal()) openModal("pause");
+  if (!online.link.id) {
+    session.background();
+    session.saveSnapshot();
+    if (app.hud && session.machine === "paused" && !topModal()) openModal("pause");
+  }
   platform.flush();
 });
 onResume(() => { hidden = false; audio.setSuspended(false); });
-onQuit(() => { session.saveSnapshot(); platform.flush(); });
+onQuit(() => {
+  if (!online.link.id && session.def?.mode !== "online") session.saveSnapshot();
+  online.disconnect();
+  online.leaveLobby();
+  platform.flush();
+});
 
 onFixedUpdate(() => {
   if (hidden) return;

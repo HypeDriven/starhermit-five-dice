@@ -1,0 +1,25 @@
+# viewport 390x844
+# Drive the same named controls a touch player sees, including a held die.
+until 300 Five Dice
+frames 120
+touch =Practice
+until 120 Practice setup
+frames 10
+touch =Hearth
+until 240 Your turn · rolls left 3 · round 1
+frames 140
+until 120 =Roll (3)
+touch =Roll (3)
+until 120 =Roll (2)
+until 120 Die 1, showing
+frames 20
+save touch-visible-dice
+touch Die 1, showing
+until 120 HELD
+save touch-held-die
+touch =Roll (2)
+until 120 =Roll (1)
+touch =Card
+until 120 Score Kindling
+touch =Score Kindling
+until 240 Bram (AI) to act

@@ -1,0 +1,68 @@
+# viewport 600x1000
+until 300 Five Dice
+frames 150
+touch =Challenges
+until 60 Masters Blitz
+frames 10
+touch =Masters Blitz
+until 300 Your turn · rolls left 3 · round 1 — Masters Blitz
+frames 140
+until 300 =Roll (3)
+touch =Roll (3)
+frames 24
+until 300 Die 1, showing
+frames 20
+touch Die 1, showing
+frames 6
+until 300 =Roll (2)
+touch =Roll (2)
+frames 24
+touch =Card
+frames 10
+touch =Score Open Snow
+frames 8
+save open-snow-bank
+until 900 Your turn · rolls left 3 · round 2 — Masters Blitz
+until 300 =Roll (3)
+touch =Roll (3)
+until 60 =Roll (2)
+frames 24
+touch =Card
+frames 10
+touch =Score Ridge Path
+frames 8
+save ridge-path-bank
+until 900 Your turn · rolls left 3 · round 3 — Masters Blitz
+until 300 =Roll (3)
+touch =Roll (3)
+until 60 =Roll (2)
+frames 24
+touch =Card
+frames 10
+touch =Score Triple Hearth
+until 900 Back to title
+frames 30
+expect Polaris
+expect =Total
+expect =29
+expect =78
+save masters-results
+touch =Back to title
+until 90 Profile & Scores
+frames 10
+touch =Profile & Scores
+until 60 Game Archive
+touch =Game Archive
+until 60 Masters Blitz
+save masters-archive-list
+touch =Masters Blitz
+until 60 Open Snow
+expect Ridge Path
+expect Triple Hearth
+save masters-your-card
+touch =Polaris
+frames 20
+expect Open Snow
+expect Ridge Path
+expect Triple Hearth
+save masters-polaris-card

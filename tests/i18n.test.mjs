@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { codeKeys, audit, LOCALES } from './i18n-common.mjs';
-import { CATEGORIES } from '../js/rules.js';
+import { ALL_CATEGORIES } from '../js/rules.js';
+import { CARDS } from '../js/cards.js';
 import { THEMES, LESSONS, PRACTICE_DIFFICULTIES, TRAILS, STAGE_NAMES, CHALLENGES } from '../js/content.js';
 import { ACHIEVEMENTS } from '../js/progress.js';
 const FD_STRINGS = JSON.parse(readFileSync(new URL('../assets/strings.json', import.meta.url), 'utf8'));
@@ -31,7 +32,10 @@ export function usedKeys() {
   // native/audio.ts captions: English keys the UI translates.
   for (const m of read('native/audio.ts').matchAll(/caption\("([^"]+)"/g)) keys.add(m[1]);
   for (const m of read('native/audio.ts').matchAll(/caption\(\w[^?]*\? "([^"]+)" : "([^"]+)"/g)) { keys.add(m[1]); keys.add(m[2]); }
-  for (const c of CATEGORIES) { keys.add(c.name); keys.add(c.desc); }
+  for (const c of ALL_CATEGORIES) { keys.add(c.name); keys.add(c.desc); }
+  for (const card of CARDS) { keys.add(card.name); keys.add(card.description); }
+  keys.add('Start your turn by rolling all five dice.');
+  keys.add('Start your turn by rolling all six dice.');
   for (const t of THEMES) keys.add(t.name);
   for (const l of LESSONS) { keys.add(l.name); for (const s of l.tutorial.steps) keys.add(s.text); }
   for (const d of Object.values(PRACTICE_DIFFICULTIES)) { keys.add(d.name); keys.add(d.blurb); }

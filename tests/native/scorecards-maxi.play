@@ -1,0 +1,25 @@
+# Choose a scorecard, roll and hold the sixth die, score, and carry unused rolls to the next turn.
+until 300 Five Dice
+frames 150
+click =Scorecards
+until 120 =Scandinavian
+click =Maxi
+until 120 Six dice and a 20-box card.
+save maxi-setup
+click =Fever Time
+frames 10
+click =Solo
+until 240 Your turn · rolls left 3 · round 1 — Maxi
+frames 140
+key KeyR 1
+frames 10
+key Digit6 1
+frames 10
+expect HELD
+save maxi-sixth-held
+click =Card
+until 120 Score Kindling
+click =Score Kindling
+until 120 Your turn · rolls left 5 · round 2 — Maxi
+until 120 Extra rolls from your bank: 2
+save maxi-roll-reserve

@@ -2,6 +2,7 @@
 // challenges, and offline validators. Pure module (browser + Node).
 
 import { RULES_VERSION, CATEGORIES } from './rules.js';
+import { getCard } from './cards.js';
 
 export const CONTENT_VERSION = 1;
 
@@ -242,6 +243,14 @@ export const CHALLENGES = [
     assists: { undo: false, hints: false }, ranked: true,
     par: { score: 180 },
   },
+  {
+    id: 'masters-blitz', v: CONTENT_VERSION, rulesV: RULES_VERSION,
+    name: 'Masters Blitz', mode: 'challenge', seed: 'ch-masters-blitz',
+    blurb: 'Race Polaris across three scoring boxes. Highest total wins.',
+    players: [{ name: 'You' }, { name: 'Polaris', isAI: true, difficulty: 'summit' }],
+    disabledCategories: CATEGORIES.filter(({ id }) => !['triple-hearth', 'ridge-path', 'open-snow'].includes(id)).map(({ id }) => id),
+    assists: { undo: false, hints: false }, ranked: true,
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -292,6 +301,36 @@ export function practiceDef(opts = {}) {
   };
 }
 
+export function scorecardDef(opts = {}) {
+  const card = getCard(opts.card);
+  if (!card) throw new Error('scorecardDef: unknown card');
+  const humans = card.solo ? 1 : opts.humans ?? 1;
+  const aiOpponents = card.solo ? 0 : opts.aiOpponents ?? (humans === 1 ? 1 : 0);
+  const def = practiceDef({ ...opts, humans, aiOpponents });
+  return {
+    ...def,
+    id: `scorecard-${card.id}${opts.fever ? '-fever' : ''}`,
+    mode: 'scorecard',
+    name: card.name,
+    card: card.id,
+    goal: def.players.length === 1 ? { type: 'score', target: card.soloTarget } : { type: 'win' },
+    par: undefined,
+    ...(opts.fever ? { feverRounds: [4, 6] } : {}),
+  };
+}
+
+// A short table from the title: six boxes against Bram, about two minutes.
+const QUICK_BOXES = ['beams', 'peaks', 'triple-hearth', 'full-lodge', 'ridge-path', 'open-snow'];
+// Bram plays at his best on the short table.
+const quickRivals = (def) => ({ ...def, players: def.players.map((p) => (p.isAI ? { ...p, name: 'Bram' } : p)) });
+export function quickDef(seed) {
+  return {
+    ...quickRivals(practiceDef({ difficulty: 'summit', seed })),
+    id: 'quick-table', mode: 'scorecard', name: 'Quick table', par: undefined,
+    disabledCategories: CATEGORIES.filter(({ id }) => !QUICK_BOXES.includes(id)).map(({ id }) => id),
+  };
+}
+
 export function findContent(id) {
   return LESSONS.find((d) => d.id === id) ||
     JOURNEY.find((d) => d.id === id) ||
@@ -312,7 +351,10 @@ export function validateDef(def) {
   if (!Array.isArray(def.players) || def.players.length < 1 || def.players.length > 4) {
     errors.push('bad player count');
   }
-  const enabled = CATEGORIES.length - (def.disabledCategories?.length || 0);
+  const card = getCard(def.card);
+  if (!card || (card.solo && def.players.length !== 1)) errors.push('bad card or seat count');
+  const boxes = card?.boxes ?? CATEGORIES.map((c) => c.id);
+  const enabled = boxes.filter((id) => !def.disabledCategories?.includes(id)).length;
   if (enabled < 1) errors.push('no categories');
   if (def.rollsPerTurn != null && (def.rollsPerTurn < 1 || def.rollsPerTurn > 5)) {
     errors.push('bad rollsPerTurn');

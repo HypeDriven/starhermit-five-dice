@@ -14,6 +14,8 @@
 //  - Tiebreak order: primary objective completion (upper bonuses), fewer
 //    invalid actions, lower authoritative elapsed time, then stable seat id.
 
+import { EXTRA_CATEGORIES, bingoBonus, getCard, groupScore } from './cards.js';
+
 export const RULES_VERSION = 1;
 export const DICE_COUNT = 5;
 export const DEFAULT_ROLLS = 3;
@@ -40,8 +42,21 @@ export const CATEGORIES = [
   { id: 'open-snow',    name: 'Open Snow',     section: 'lower', kind: 'chance',    desc: 'Any roll — total of all dice' },
 ];
 
-export function getCategory(id) {
-  return CATEGORIES.find((c) => c.id === id) || null;
+export const ALL_CATEGORIES = [...CATEGORIES, ...EXTRA_CATEGORIES];
+const CLASSIC_BOXES = CATEGORIES.map((c) => c.id);
+const CATEGORY_BY_ID = new Map(ALL_CATEGORIES.map((category) => [category.id, category]));
+
+export function getCategory(id) { return CATEGORY_BY_ID.get(id) ?? null; }
+
+function cardRules(state) { return getCard(state.card); }
+
+export function isFeverRound(state) {
+  return !!state.feverRounds && state.round >= state.feverRounds[0] && state.round <= state.feverRounds[1];
+}
+
+function turnRolls(state) {
+  const player = state.players[state.current];
+  return state.rollsPerTurn + (isFeverRound(state) ? 1 : 0) + (player.bankedRolls ?? 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,23 +148,40 @@ export function scoreCategory(dice, catId) {
       return longestRun(dice) >= cat.n ? cat.points : 0;
     case 'chance':
       return diceSum(dice);
+    case 'groups':
+      return Math.max(0, groupScore(counts, cat.sizes));
+    case 'fixedStraight':
+      for (let face = cat.start; face <= cat.end; face++) if (!counts[face]) return 0;
+      return cat.points;
+    case 'parity':
+      return diceSum(dice.filter((face) => face % 2 === cat.parity));
+    case 'distinct':
+      return counts.filter((count) => count > 0).length >= cat.n ? cat.points : 0;
+    case 'high':
+      return counts[4] + counts[5] + counts[6] >= cat.n ? cat.points : 0;
     default:
       throw new Error(`scoreCategory: bad kind ${cat.kind}`);
   }
 }
 
 // Full score breakdown for a card (null entries count as zero).
-export function totalsBreakdown(scores, enabledIds = CATEGORIES.map((c) => c.id)) {
+export function totalsBreakdown(scores, enabledIds = CLASSIC_BOXES, cardId = undefined) {
   let upper = 0;
   let lower = 0;
-  for (const cat of CATEGORIES) {
-    if (!enabledIds.includes(cat.id)) continue;
+  for (const id of enabledIds) {
+    const cat = getCategory(id);
+    if (!cat) continue;
     const v = scores[cat.id];
     if (v == null) continue;
     if (cat.section === 'upper') upper += v; else lower += v;
   }
-  const bonus = upper >= UPPER_BONUS_THRESHOLD ? UPPER_BONUS : 0;
+  const card = getCard(cardId);
+  const bonus = card.id === 'bingo' ? bingoBonus(scores) : upper >= card.bonusAt ? card.bonus : 0;
   return { upper, bonus, lower, grand: upper + bonus + lower };
+}
+
+export function cardTotals(state, player) {
+  return totalsBreakdown(state.players[player].scores, categoriesOn(state), state.card);
 }
 
 export function upperProgress(scores) {
@@ -177,12 +209,19 @@ export function createGame(def) {
   if (!Array.isArray(def.players) || def.players.length < 1 || def.players.length > 4) {
     throw new Error('createGame: 1–4 players required');
   }
+  const card = getCard(def.card);
+  if (!card || (card.solo && def.players.length !== 1)) throw new Error('createGame: bad card or seat count');
   const disabled = Array.isArray(def.disabledCategories) ? def.disabledCategories.slice() : [];
-  const enabled = CATEGORIES.map((c) => c.id).filter((id) => !disabled.includes(id));
+  const enabled = (card.boxes ?? CLASSIC_BOXES).filter((id) => !disabled.includes(id));
   if (enabled.length === 0) throw new Error('createGame: no categories enabled');
   const rollsPerTurn = def.rollsPerTurn ?? DEFAULT_ROLLS;
   if (rollsPerTurn < 1 || rollsPerTurn > 5) throw new Error('createGame: bad rollsPerTurn');
-  return {
+  const fever = def.feverRounds;
+  if (fever != null && (!Array.isArray(fever) || fever.length !== 2 ||
+      !fever.every(Number.isInteger) || fever[0] < 1 || fever[1] < fever[0] || fever[1] > enabled.length)) {
+    throw new Error('createGame: bad Fever Time phase');
+  }
+  const state = {
     v: RULES_VERSION,
     seed: String(def.seed ?? 'table'),
     contentId: def.contentId || null,
@@ -198,10 +237,12 @@ export function createGame(def) {
     round: 1,
     current: 0,
     rollsLeft: rollsPerTurn,
-    dice: new Array(DICE_COUNT).fill(0),
-    held: new Array(DICE_COUNT).fill(false),
+    dice: new Array(card.diceCount).fill(0),
+    held: new Array(card.diceCount).fill(false),
     hasRolled: false,
     rollsPerTurn,
+    ...(def.card ? { card: card.id } : {}),
+    ...(fever ? { feverRounds: fever.slice() } : {}),
     disabledCategories: disabled,
     goal: def.goal?.type === 'score'
       ? { type: 'score', target: Math.floor(def.goal.target) }
@@ -214,14 +255,17 @@ export function createGame(def) {
       isAI: !!p.isAI,
       difficulty: p.difficulty || null,
       scores: Object.fromEntries(enabled.map((id) => [id, null])),
+      ...(card.bankRolls ? { bankedRolls: 0 } : {}),
       invalid: 0,
       elapsedMs: 0,
     })),
   };
+  state.rollsLeft = turnRolls(state);
+  return state;
 }
 
 export function enabledCategories(state) {
-  return CATEGORIES.filter((c) => !state.disabledCategories.includes(c.id));
+  return categoriesOn(state).map(getCategory);
 }
 
 export function cardIsFull(state, playerIdx) {
@@ -243,14 +287,14 @@ export function canRoll(state) {
 
 export function canHold(state, index) {
   return state.status === 'active' && state.hasRolled && state.rollsLeft > 0 &&
-    Number.isInteger(index) && index >= 0 && index < DICE_COUNT;
+    Number.isInteger(index) && index >= 0 && index < state.dice.length;
 }
 
 export function checkScore(state, category) {
   if (state.status !== 'active') return { ok: false, reason: 'round-over' };
   const cat = getCategory(category);
   if (!cat) return { ok: false, reason: 'unknown-category' };
-  if (state.disabledCategories.includes(category)) return { ok: false, reason: 'category-disabled' };
+  if (!Object.prototype.hasOwnProperty.call(currentPlayer(state).scores, category)) return { ok: false, reason: 'category-disabled' };
   if (!state.hasRolled) return { ok: false, reason: 'must-roll-first' };
   if (currentPlayer(state).scores[category] !== null) return { ok: false, reason: 'category-closed' };
   return { ok: true, reason: null };
@@ -269,7 +313,7 @@ export function listLegalActions(state) {
   return {
     canRoll: canRoll(state),
     holdable: state.hasRolled && state.rollsLeft > 0
-      ? Array.from({ length: DICE_COUNT }, (_, i) => i) : [],
+      ? Array.from({ length: state.dice.length }, (_, i) => i) : [],
     scoreable,
     mustScore: state.hasRolled && state.rollsLeft === 0,
   };
@@ -289,7 +333,10 @@ export function previewScores(state) {
 export function getHint(state) {
   const legal = listLegalActions(state);
   if (state.status !== 'active') return null;
-  if (!state.hasRolled) return { action: 'roll', reasonKey: 'Start your turn by rolling all five dice.', reason: 'Start your turn by rolling all five dice.' };
+  if (!state.hasRolled) {
+    const reason = state.dice.length === DICE_COUNT ? 'Start your turn by rolling all five dice.' : 'Start your turn by rolling all six dice.';
+    return { action: 'roll', reasonKey: reason, reason };
+  }
   let best = null;
   for (const id of legal.scoreable) {
     const pts = scoreCategory(state.dice, id);
@@ -322,7 +369,8 @@ export function suggestHolds(state) {
   for (let f = 6; f >= 1; f--) if (counts[f] > counts[bestFace]) bestFace = f;
   const open = new Set(listLegalActions(state).scoreable);
   // Straight chase when a run of 4 exists and a straight is open.
-  if ((open.has('ridge-path') || open.has('summit-trail')) && longestRun(dice) >= 4 && counts[bestFace] < 3) {
+  if ([...open].some((id) => ['straight', 'fixedStraight'].includes(getCategory(id).kind)) &&
+      longestRun(dice) >= 4 && counts[bestFace] < 3) {
     const seen = new Set();
     return dice.map((d) => (seen.has(d) ? false : (seen.add(d), true)));
   }
@@ -365,9 +413,9 @@ function recordInvalid(state, events, reason) {
 function advanceTurn(state, events) {
   state.current = (state.current + 1) % state.players.length;
   if (state.current === 0) state.round += 1;
-  state.rollsLeft = state.rollsPerTurn;
-  state.dice = new Array(DICE_COUNT).fill(0);
-  state.held = new Array(DICE_COUNT).fill(false);
+  state.rollsLeft = turnRolls(state);
+  state.dice.fill(0);
+  state.held.fill(false);
   state.hasRolled = false;
   state.turnStartAt = state.clock;
   events.push({ type: 'turn', player: state.current, round: state.round });
@@ -412,7 +460,7 @@ export function applyCommand(state, cmd) {
         return { state: s, events };
       }
       const rolledIdx = [];
-      for (let i = 0; i < DICE_COUNT; i++) {
+      for (let i = 0; i < s.dice.length; i++) {
         if (!s.held[i]) { s.dice[i] = rollDie(s); rolledIdx.push(i); }
       }
       s.rollsLeft -= 1;
@@ -421,7 +469,7 @@ export function applyCommand(state, cmd) {
       return { state: s, events };
     }
     case 'hold': {
-      if (!Number.isInteger(cmd.index) || cmd.index < 0 || cmd.index >= DICE_COUNT) {
+      if (!Number.isInteger(cmd.index) || cmd.index < 0 || cmd.index >= s.dice.length) {
         return { state, error: 'out-of-bounds' };
       }
       if (!canHold(s, cmd.index)) {
@@ -443,11 +491,12 @@ export function applyCommand(state, cmd) {
       const me = currentPlayer(s);
       const points = scoreCategory(s.dice, cmd.category);
       me.scores[cmd.category] = points;
+      if (cardRules(s).bankRolls) me.bankedRolls = s.rollsLeft;
       me.elapsedMs += Math.max(0, s.clock - s.turnStartAt);
       s.turnStartAt = s.clock;
       events.push({
         type: 'score', player: s.current, category: cmd.category, points,
-        dice: s.dice.slice(), breakdown: totalsBreakdown(me.scores, categoriesOn(s)),
+        dice: s.dice.slice(), breakdown: cardTotals(s, s.current),
       });
       if (s.players.every((_, i) => cardIsFull(s, i))) {
         finish(s, events, 'cards-complete');
@@ -468,7 +517,7 @@ export function applyCommand(state, cmd) {
 }
 
 function categoriesOn(state) {
-  return CATEGORIES.map((c) => c.id).filter((id) => !state.disabledCategories.includes(id));
+  return Object.keys(state.players[0].scores);
 }
 
 // ---------------------------------------------------------------------------
@@ -480,7 +529,7 @@ function categoriesOn(state) {
 // then stable seat id.
 export function rankPlayers(state) {
   const rows = state.players.map((p, i) => {
-    const b = totalsBreakdown(p.scores, categoriesOn(state));
+    const b = cardTotals(state, i);
     return {
       player: i, name: p.name, isAI: p.isAI, ...b,
       invalid: p.invalid, elapsedMs: p.elapsedMs,
@@ -499,7 +548,7 @@ export function rankPlayers(state) {
 export function playerWon(state, playerIdx) {
   if (state.status !== 'finished') return false;
   if (state.goal.type === 'score') {
-    const b = totalsBreakdown(state.players[playerIdx].scores, categoriesOn(state));
+    const b = cardTotals(state, playerIdx);
     return b.grand >= state.goal.target;
   }
   const ranked = rankPlayers(state);
@@ -554,6 +603,9 @@ export function hashState(state) {
     state.dice.join(','), state.held.map((h) => (h ? 1 : 0)).join(''),
     state.clock, scorePart,
     state.players.map((p) => `${p.invalid}.${p.elapsedMs}`).join(';'),
+    ...(state.card ? [state.card] : []),
+    ...(state.feverRounds ? [state.feverRounds.join(',')] : []),
+    ...(cardRules(state).bankRolls ? [state.players.map((p) => p.bankedRolls).join(',')] : []),
   ].join('|');
   let h = 0x811c9dc5;
   for (let i = 0; i < parts.length; i++) {

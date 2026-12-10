@@ -9,9 +9,9 @@ Present tense: this document describes what the shipped game does today. Anythin
 | | |
 |---|---|
 | Genre | Turn-based dice / scorecard game (classic five-dice math, original names and setting) |
-| Players | 1–4 seats per table: solo target climbs, 1 human vs 1–3 lodge AI, or two humans pass-and-play on one screen |
-| Session | 13 rounds per player; ~4–6 min vs one AI, ~8 min four-handed; a Learn lesson ~3 min |
-| Platforms | StarHermit engine 1.55.0 script game (host API 1.55): natively in the StarHermit client and in desktop and mobile browsers through the engine's web runtime (portrait and landscape); keyboard, mouse, touch, gamepad |
+| Players | 1–4 at a regular table, up to 8 in a championship, up to 16 in Survivor blitz |
+| Session | 8–20 rounds per player depending on the scorecard. A classic match takes 4–6 minutes against one AI. Survivor uses 90-second stages. |
+| Platforms | StarHermit engine 1.62.0 script game (host API 1.62): natively in the StarHermit client and in desktop and mobile browsers through the engine's web runtime (portrait and landscape); keyboard, mouse, touch, gamepad |
 | Rendering | `starhermit:scene` lodge table (three.js-style scene graph) behind a `starhermit:ui` immediate-mode HUD; every play action also exists as a UI control |
 | Persistence | `starhermit:storage`: the progress save (device + the player's cloud slot), the game's options (synced with the account), the saved table and round history on the device |
 
@@ -19,7 +19,7 @@ Present tense: this document describes what the shipped game does today. Anythin
 
 | Path | Responsibility |
 |---|---|
-| `starhermit.txt` | Manifest: `name`, `description`, `owner`, `server=score-script.js`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, `engine.capabilities=platform,storage,clipboard`, one `control.<action>` and `engine.gamepad.<action>` line per action, `engine.group.*` headings for Options |
+| `starhermit.txt` | Manifest: `name`, `description`, `owner`, `server=score-script.js`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.62.0`, `engine.minor=62`, `engine.capabilities=platform,storage,clipboard`, one `control.<action>` and `engine.gamepad.<action>` line per action, `engine.group.*` headings for Options |
 | `native/main.ts` | Entry module: the overlay stack and flow, the round lifecycle, turn controls, AI pacing, countdown, results delay and clock heartbeat on the runtime's fixed steps, session-event presentation (sounds, captions, announcements, toasts, haptics, dice animation), progression and achievements, posting scores, input (actions, taps on the 3D dice), lifecycle (suspend/resume/quit) |
 | `native/screens.ts` | `starhermit:ui` built every frame: top bar, scorecard and table rails (or drawers), stage HUD (lesson banner, action tray, dice tray, countdown), title page over the key art, every dialog, toast and captions |
 | `native/render.ts` | The lodge scene on `starhermit:scene`: table, room, window, fireplace, embers, dice and their animation, camera presets, the look per graphics level, die picking |
@@ -27,7 +27,7 @@ Present tense: this document describes what the shipped game does today. Anythin
 | `native/audio.ts` | Opus one-shots, the hearth loop and the rendered fireside music on the runtime's buses; captions |
 | `native/platform.ts` | Progress save with cloud merge and foreign-save migration, device storage, the game's options with legacy-settings migration, player, invite link, platform clock, score posting and the global board |
 | `native/style.ts`, `native/i18n.ts` | Theme tokens over `assets/ui-style.json` and the runtime widgets' theme; the engine's `strings` in the interface language |
-| `js/rules.js` | Pure deterministic rules engine: categories, scoring, legality, `applyCommand`, rankings, hashing, replay, serialization |
+| `js/rules.js`, `js/cards.js` | Pure deterministic rules engine and scorecard definitions. Scoring, legality, rankings, hashing, replay and serialization. |
 | `js/ai.js` | Deterministic lodge AI (`ember`, `hearth`, `summit`) using the rules legality API |
 | `js/content.js` | Versioned content: 5 themes, 4 lessons, 40 journey stages, 5 challenges, daily table, practice factory, offline validators |
 | `js/session.js` | Session controller: state machine, validated dispatch, undo snapshots, lesson gating, session clock (`clock.now` / `clock.wall`, injected by the engine client), autosave, replay envelope, results record |
@@ -37,7 +37,7 @@ Present tense: this document describes what the shipped game does today. Anythin
 | `assets/textures/*.png` | The procedural room/flame/glow/tray textures and pip bump maps baked once from the browser build's canvas code (`npm run textures`) |
 | `assets/key-art.webp`, `results-win.webp`, `results-lose.webp` | Title backdrop, results illustrations |
 | `index.html`, `starhermit-files.json` | The engine's web loader and file index, written by `npm run package` (never edited) |
-| `score-script.js` | StarHermit platform script (`server=`): range-checks a finished table's grand total and posts it to the `high-score` board (canonical copy in the games repo's `tools/score-script.js`) |
+| `score-script.js`, `native/online.ts` | StarHermit authoritative online tables, persistent turns, contests and league scoring. The server bundle shares the game's rules and is generated with `npm run server:bundle`. |
 | `server.js` | Local dev host with legacy `/api/v1` routes and replay validation the client no longer calls (left out of the package) |
 | `sfx/` | 22 Opus clips; `manifest.txt` (canonical event binding), `manifest.json` (generator input), `manifest.md` (generator output) |
 | `cover.jpg`, `coverart.png`, `icon.png` | Store cover (manifest), cover source, icon |
@@ -50,17 +50,17 @@ Present tense: this document describes what the shipped game does today. Anythin
 
 1. **The table is the whole world.** One round felt table, one fireplace, one window. Everything the player needs — dice, card, whose turn — is on or beside the table; there is no map, inventory or meta-screen during play. Rules in: the scorecard as a permanent rail, previews on every open row. Rules out: modal pop-ups during a turn, hidden information, animated distractions on the felt.
 2. **Every roll is honest and inspectable.** Dice come from a seeded rules stream (`hashSeed(seed + ':rules')` in `rules.js`), every command is logged, and a finished table can be replayed to the same hash on the client and the server. Rules in: seeds shown as shared dailies, hints that use the exact legality API. Rules out: rerolls the player did not ask for, cosmetic randomness touching outcomes, client-trusted scores on a leaderboard.
-3. **Three rolls, one decision.** The whole skill of the game is the hold/reroll decision and the sacrifice choice when nothing scores. Rules in: zero-point sacrifices as first-class actions, a Full-Lodge/straight tier of feedback above plain points, an upper-bonus meter. Rules out: extra dice, power-ups, bonus rolls purchased or earned.
-4. **Warm, unhurried, never punishing.** The AI opponents are named lodge guests, losing reads as "the lodge keeps its crown", and the fire keeps burning. Rules in: undo on practice/journey tables, generous pacing (650 ms per AI batch), captions for every meaningful cue. Rules out: streak loss, timers outside the explicitly named Blizzard Clock challenge, ads or purchases.
+3. **Make each roll count.** The hold, reroll and sacrifice choices drive the game. Classic cards give three rolls. Maxi lets players save unused rolls, and optional Fever Time gives every seat four rolls in rounds 4–6 before any Maxi reserve.
+4. **Warm, unhurried, never punishing.** The AI opponents are named lodge guests, losing reads as "the lodge keeps its crown", and the fire keeps burning. Rules in: undo on practice/journey tables, generous pacing (1500 ms per AI batch), captions for every meaningful cue. Rules out: streak loss, timers outside the explicitly named Blizzard Clock challenge, ads or purchases.
 5. **The UI is the game; the 3D is the mood.** Every interactive element exists as a UI control; the 3D table adds atmosphere and a second way to tap a die. Rules in: full keyboard, gamepad and screen-reader paths. Rules out: any action that only exists in the scene.
 
 ## 3. Player experience
 
 **Target player.** Someone who knows or can learn a five-dice scorecard in one game, plays in 5-minute sittings on a phone or a laptop, and enjoys a slow-burn mastery curve (upper bonus pace, sacrifice order) without competitive pressure unless they seek it in Daily or Challenges.
 
-**First 60 seconds.** The title card states the rules in one sentence and puts *Practice* first (or *Resume Table* when an autosave exists). Practice → *Ember* starts a 3-2-1 countdown (`native/main.ts` runCountdown), then the status line reads "Your turn · rolls left 3", the only enabled control is the amber **Roll (3)** button, and all thirteen rows on the card show "·". After the first roll every open row previews its points in green with a ◆ marker, the dice buttons become pressable, and the toast/announcer explains any illegal action ("Roll the dice first.", "No rolls left — choose a category to score."). *Learn* offers four lessons that gate the player to exactly one action at a time with a banner (`session.js:lessonGate`); Help & Rules lists every row with its rule and every key binding. There is no forced tutorial.
+**First 60 seconds.** The title card states the rules in one sentence and puts *Practice* first (or *Resume Table* when an autosave exists). Practice → *Ember* starts at once; the status line reads "Your turn · rolls left 3", the only enabled control is the amber **Roll (3)** button, and all thirteen rows on the card show "·". After the first roll every open row previews its points in green with a ◆ marker, the dice buttons become pressable, and the toast/announcer explains any illegal action ("Roll the dice first.", "No rolls left — choose a category to score."). *Learn* offers four lessons that gate the player to exactly one action at a time with a banner (`session.js:lessonGate`); Help & Rules lists every row with its rule and every key binding. There is no forced tutorial.
 
-**Session shape.** Countdown → 13 alternating turns (AI turns play out at 650 ms per command batch, visibly holding and rerolling) → the results card with a per-player Upper/Bonus/Lower/Total breakdown, par, newly unlocked achievements and a recommended next action (next journey stage, play again, back to title). Backgrounding pauses solo play and autosaves; the title offers *Resume Table* on return.
+**Session shape.** (A 3-2-1 countdown on timed tables only) → 13 alternating turns (AI turns play out at 1500 ms per command batch, visibly holding and rerolling) → the results card with a per-player Upper/Bonus/Lower/Total breakdown, par, newly unlocked achievements and a recommended next action (next journey stage, play again, back to title). Backgrounding pauses solo play and autosaves; the title offers *Resume Table* on return.
 
 **Emotional beat.** The pause before the third roll with two dice held and Summit Trail open — and the "hand made" xylophone cue when it lands. The secondary beat is crossing 63 upper points and hearing the lodge-bonus bell.
 
@@ -108,6 +108,21 @@ A turn is therefore: roll (mandatory) → optional holds and up to two more roll
 - `playerWon(state, seat)`: false unless `status === 'finished'`; `score` goals check `grand ≥ target` for that seat alone; `win` goals check `rankPlayers()[0]`. A forfeit never wins.
 - Leaderboard order (`compareResults`): won → lost → other, then grand desc, invalid asc, elapsed asc, session id.
 
+### Table aids
+
+- **Quick picks.** After a roll on your turn, up to three buttons above the dice offer the best open boxes that score (ranked by `ai.js:scoreValue`, the first highlighted), labelled "Timbers (4)  +12"; one tap scores. Bingo and an open drawer show none.
+- **Face numbers.** Upper rows on the card show their face, e.g. "(4)".
+- **Scores in view.** Narrow windows show every seat's total in a line over the table; an AI guest's score is announced in a toast ("Bram scored 12 on Timbers"). While an AI seat is holding, the stage banner names the seat and the faces it keeps ("Bram holds 6, 6") for the whole step. After you score in a two-seat offline table, that banner shows the box, the points and both grand totals ("Open Snow  +18    You 53 – 50 Bram"). A big hand uses the same banner. These lines sit above the dice, not over the buttons.
+- **Hint.** With rolls left, when rolling again is worth more by exact expectation over the rerolls, Hint holds the keepers for you; otherwise it names the box to score.
+- **Big hands.** A roll that makes a hand worth at least six over its par (not an upper box) toasts its name and points with a stronger haptic.
+- **Both cards.** In a two-seat table the card shows your own column and the rival's beside it (also while the rival plays); the box the rival just filled is highlighted. The upper-bonus line is hidden where the enabled upper boxes cannot reach the bonus.
+- **Dead ends.** When nothing scores after the last roll, the quick picks offer the least costly boxes to cross out.
+- **Undo** is available only on a human turn.
+- **Summit.** The Summit AI (Halla, Polaris and other summit seats) picks holds and boxes by expected value over up to two rerolls and averages about 220 on the classic card (`tests/sim-ai.mjs`).
+- **Quick table.** The title's second entry plays six boxes (Beams, Peaks, Triple Hearth, Full Lodge, Ridge Path, Open Snow) against Bram (playing at Summit strength) with a fresh seed and undo and hints on; its total is not posted to a board.
+- On wide windows the actions live only in the tray under the dice; the table rail lists the seats.
+- Achievements for an Avalanche or the upper bonus count only a person's card.
+
 ### RNG, hints, undo
 
 - Rules RNG is the only stream that affects outcomes. Decoration (`decor:*`), audio variants (`audio-variants`) and AI choice streams (`ai:<difficulty>:<tick>:<stateHash>`) are separate `createStream` instances.
@@ -123,11 +138,19 @@ A turn is therefore: roll (mandatory) → optional holds and up to two more roll
 | Daily Table | `dailyForDate(serverNow)` | You vs Pip (Sat/Sun, ember), Bram (Mon–Wed, hearth) or Polaris (Thu/Fri, summit) | none | yes | seed `daily:<UTC yyyy-mm-dd>`; par 170; title shows today's date and your best once played |
 | Journey | `JOURNEY` (40 stages) | see below | undo except mastery; hints | no | sequential unlock: a stage is playable once every earlier stage is done |
 | Learn | `LESSONS` (4) | You vs Lodge Guide (ember; hearth in lesson 4) | undo + hints | no | starts in `tutorial` state, no countdown |
-| Challenges | `CHALLENGES` (5) | varies | varies | yes | constrained tables |
+| Challenges | `CHALLENGES` (6) | varies | varies | yes | constrained tables |
+| Scorecards | `scorecardDef` | solo, lodge AI or local two-player | undo + hints | no | select American, Scandinavian, Maxi, Solitaire, Bingo or Stars |
+| Online tables | StarHermit rooms, invites and matchmaking | 2–4 at a regular table | none | ranked duels only | the server validates all actions, holds and rolls |
+
+**Scorecards.** American is the original 13-box lodge card. Scandinavian uses fifteen boxes including pairs and fixed low and high straights. Maxi uses six dice, twenty boxes and a separate reserve of unused rolls for each seat. Solitaire is a solo 125-point, eight-box sprint. Bingo marks scores above zero on a 3×3 card and pays ten points per completed line. Stars adds hands for five distinct faces and runs of high dice. Fever Time is selectable at setup.
+
+**Online tables.** A friends room shares a join code and starts with 2–4 human seats. Play and wait uses friend invites and persistent two-player sessions, with 48 hours per turn. The lobby lists active tables and whose turn it is. Ranked duels use the platform's Elo queue and update Elo at finish. Rank labels are Ember below 1,200, Hearth from 1,200, and Summit from 1,400. Completing a ranked card contributes its total to the weekly league, which resets Monday at 00:00 UTC.
+
+**Contests.** Championship rooms take 4–8 entrants. The upper half of completed qualifying cards advance to a new full card for the final. A stage allows up to 15 minutes. Survivor rooms take 4–16 entrants and run three simultaneous 90-second stages with three-box cards. The upper half of each preliminary stage advances, and scores on the final card decide the winner. Participants can see the field's standings during each stage.
 
 **Journey.** Five trails × eight stages, each trail with its own theme: Trail of Sparks (hearth theme, ember AI), Emberwalk (ember-night, hearth AI), Timberline (pinewood, hearth AI), Frost Ridge (frostfall, summit AI), Summit of Lights (starlit, summit AI). Stage 3 and 6 of each trail are solo target climbs (`target = 140 + 25·trail + 10·step`); stage 8 is a mastery stage (undo off; two opponents from Timberline on; only two rolls per turn on Frost Ridge and Summit of Lights). Summit of Lights stages 5–7 close Open Snow. Par is `150 + 20·trail + 5·step`. A won stage records `done`, best score and stars (3 with zero invalid actions, otherwise 2).
 
-**Challenges.** Two-Roll Table (2 rolls, vs Flint), Blizzard Clock (six-minute table clock, vs Skadi), Lone Summit (solo, reach 240), No Safe Snow (Open Snow closed, vs Polaris), Cabin Council (four-handed vs Nova, Vega, Mira). All ranked; undo off everywhere, hints only on Blizzard Clock and Lone Summit.
+**Challenges.** Two-Roll Table (2 rolls, vs Flint), Blizzard Clock (six-minute table clock, vs Skadi), Lone Summit (solo, reach 240), No Safe Snow (Open Snow closed, vs Polaris), Cabin Council (four-handed vs Nova, Vega, Mira), Masters Blitz (three scoring boxes vs Polaris). All ranked; undo off everywhere, hints only on Blizzard Clock and Lone Summit.
 
 **Difficulty curve.** AI strength is the main dial: `ember` settles early and holds impulsively; `hearth` holds toward the best face, chases 4-runs and scores at par+4; `summit` also chases 3-runs, values fixed-point hands and stops at par+2 (`ai.js:shouldScoreNow`, `planHolds`, `SACRIFICE_ORDER`). Content layers two rolls, closed Open Snow, target scores, extra opponents and the clock one at a time along the journey. There are no unlockable cosmetics; themes are free in Settings.
 
@@ -138,7 +161,7 @@ Actions are declared in `starhermit.txt` (`control.*` keys, `engine.gamepad.*` p
 | Action | Keyboard | Touch / pointer | Gamepad | Feedback |
 |---|---|---|---|---|
 | Roll | **R** or Roll button (action tray, table rail) | tap Roll | West (X) | dice tumble 620–780 ms, `dice-roll` clip, 12 ms haptic, status line updates |
-| Hold / release die *n* | **1–5**, or ←/→ to focus a die button then Enter/Space | tap the die button, or tap the 3D die (<12 px, <500 ms) | D-pad / left stick ◀▶ to focus, South (A) | button lifts 8 px with a HELD caption; 3D die rises onto the held strip with a ring; `die-hold` / `die-release` |
+| Hold / release die *n* | **1–5** (**6** on Maxi), or ←/→ to focus a die button then Enter/Space | tap the die button, or tap the 3D die (<12 px, <500 ms) | D-pad / left stick ◀▶ to focus, South (A) | button lifts 8 px with a HELD caption; 3D die rises onto the held strip with a ring; `die-hold` / `die-release` |
 | Score a row | focus a ◆ row and Enter, or click it | open the *Card* drawer (narrow windows), tap the row | focus + South | row closes, `score-*` clip, 30 ms haptic, announcement "You scored 25 on Full Lodge" |
 | Hint | **H** or Hint | tap Hint | North (Y) | toast + `hint-chime`; disabled where the content forbids hints |
 | Undo turn | **U** or Undo turn | tap Undo turn | East (B) during play | table restored to the turn start, `undo-sweep`, toast "Turn restored" |
@@ -153,7 +176,7 @@ F1 opens the runtime's Options. Game keys are ignored while a dialog is open or 
 `session.machine` (`session.js:MACHINE_STATES`) is the authoritative table state; `native/main.ts` keeps an overlay stack over it.
 
 ```
-title ─▶ Practice / Journey / Learn / Challenges / Daily ─▶ (countdown 3·700 ms | tutorial) ─▶ active ◀──▶ paused
+title ─▶ Practice / Journey / Learn / Challenges / Daily ─▶ (countdown 3·700 ms on timed tables | tutorial) ─▶ active ◀──▶ paused
 active/tutorial ──(terminal command)──▶ resolving ──(1400 ms / 200 ms)──▶ results ──▶ title | next stage | play again
 Resume Table ──▶ restoreSnapshot ──▶ paused (reason "reconnect") ──(Resume)──▶ active/tutorial
 ```
@@ -162,8 +185,8 @@ The title is a card over the lodge key art (Resume Table when a saved table exis
 
 Layouts are picked from the window's logical size (the old media queries):
 
-- **Wide (≥1024 px).** Scorecard rail 320 px · stage · table rail 300 px, under the top bar (Five Dice, the status line — account and sync state on the title, turn · rolls left · round · table and ⏱ remaining in play — Pause, Help, Settings). The stage holds the lesson banner (top centre), the countdown numeral, the dice tray (bottom centre) and the action tray above it; the table rail lists the seats (▶ current, 🤖 AI) and repeats the actions.
-- **Narrow portrait.** Rails become drawers (`min(85 %, 320 px)`) behind the *Card* and *Table* buttons at the stage's top corners (swapped by *Left-handed controls*); the drawer keeps its top clear of the buttons. The action tray (Roll / Hint / Undo, 52 px tall, wrapping) sits at the bottom, the dice above it; the status line wraps to two lines and the game title is hidden.
+- **Wide (≥1024 px).** Scorecard rail 320 px · stage · table rail 300 px, under the top bar (Five Dice, the status line — account and sync state on the title, turn · rolls left · round · table and time remaining in play — Pause, Help, Settings). The stage holds the lesson banner (top centre), the countdown numeral, the dice tray (bottom centre) and the action tray above it; the table rail lists the seats (▶ current, 🤖 AI) and repeats the actions.
+- **Narrow portrait.** Rails become drawers (`min(85 %, 320 px)`) behind the *Card* and *Table* buttons at the stage's top corners (swapped by *Left-handed controls*); the drawer keeps its top clear of the buttons. The Card drawer closes when a local player scores, revealing the dice and action tray for the next turn. The action tray (Roll / Hint / Undo, 52 px tall, wrapping) sits at the bottom, the dice above it; the status line wraps to two lines and the game title is hidden.
 - **Narrow landscape.** Drawers as above; the dice tray is a column at the right edge, the action tray (all five actions) at the bottom left.
 - The scorecard's rows shrink (39 → 24 px) to fit a short rail or drawer; below that it scrolls. Safe-area margins are painted in the page colour. The runtime's interface size and text size scale everything.
 
@@ -247,7 +270,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 
 | Feature | Status |
 |---|---|
-| Engine | Script game on the StarHermit engine 1.55.0 (`engine.minor=55`), capabilities `platform`, `storage`, `clipboard`; browsers load `index.html` (the engine's loader, pinned by hash on wiki.starhermit.com) |
+| Engine | Script game on the StarHermit engine 1.62.0 (`engine.minor=62`), capabilities `platform`, `storage`, `clipboard`; browsers load `index.html` (the engine's loader, pinned by hash on wiki.starhermit.com) |
 | Player | `starhermit:platform` `player()`: the display name in the status line and Profile & Scores; guests edit a local display name (≤20 chars) kept on the device |
 | Sign-in / invite | Guests see **Sign in with StarHermit** on the title (`requestSignIn`); signed-in players **Invite a friend** (copies `inviteLink()` to the clipboard). Signing out mid-session toasts that progress keeps saving on this device |
 | Cloud save | The progress document (`v`, `rev`, journey, challenges, achievements, totals, streakDays, bestDaily) is the game's `saves` save (schema 1): on the device and, signed in, in the account slot. A conflict between devices merges both (larger of each lifetime total, union of cleared stages/challenges, achievements with the earliest unlock, active days, the better best score and stars, `rev` above both); the account's copy replacing the device's is merged in the same way. The browser build's cloud save (the JS SDK's `saveJSON` of the same document, key `game:<slug>`) shows as foreign: it is read, merged into this device's progress and replaced once (`replaceForeign`). Guests' old browser `localStorage` progress cannot be migrated |
@@ -255,6 +278,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 | Options sync | Theme, palette, camera, captions, left-handed, hold to confirm, haptics, timing assistance and finished lessons are `settings` (`game.<key>`, synced with the account). The browser build's account settings (its mirrored settings keys, `ui.language`, `audio.options`, `graphics.gpu.*`) are adopted where they are still the game's and then removed |
 | Platform clock | `serverNow()` (device clock until it answers): the daily table's UTC date, achievements' unlock times, the replay envelope's offset |
 | Leaderboards | Signed in, every finished table except lessons and forfeits posts its grand total through `leaderboards.submitScore` (`score-script.js` range-checks 0–10,000), and Results shows "Leaderboard rank: #N" (or posted / not posted). Profile & Scores' Daily and Challenge tabs list the global `high-score` board when signed in; Journey wins and guests see this device's tables |
+| Game Archive | Profile & Scores opens the latest 200 device results. New entries show every seat’s box scores. Older entries show their saved totals. |
 | Achievements | Six keys granted idempotently in the progress document and toasted (no platform achievements) |
 | Runtime-owned | Options (volumes, mute, graphics level, frame rate, language, reduced motion, high contrast, text size, key/pad rebinding), report a problem, crash reports, large-screen scaling, safe areas, WebGPU device loss |
 | Not used | Rooms, matchmaking, chat, voice, replays; pass-and-play stays on one screen. Results are not server-refereed beyond the score script's range check (single-player tables; see Known limitations) |
@@ -262,7 +286,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 ## 13. Technical architecture
 
 - **Module boundaries.** `rules.js`, `ai.js`, `content.js` are pure and shared by the engine client, the node tests and `server.js`. `session.js` is the only caller of `applyCommand` in the client; the UI, scene and audio consume its snapshots and events. The engine client imports the `js/*.js` ES modules directly (`allowJs`).
-- **Time.** The runtime's fixed steps (60 a second) drive the session clock (`clock.now`), the countdown, AI pacing (650 ms per batch, 120 ms with reduced motion, ×1.6 with timing assistance), the results delay, the time-limit heartbeat and toasts, so play scripts replay exactly; the scene's tweens follow the rendered frames.
+- **Time.** The runtime's fixed steps (60 a second) drive the session clock (`clock.now`), the countdown, AI pacing (1500 ms per batch, 120 ms with reduced motion, ×1.6 with timing assistance), the results delay, the time-limit heartbeat and toasts, so play scripts replay exactly; the scene's tweens follow the rendered frames.
 - **Determinism and replay.** Envelope `{ schema: 1, build, contentV, contentId, seed, init, initHash, timestampOffset, commands, checkpoints, result }`; the AI is deterministic per state hash (which includes the clock).
 - **Lifecycle.** A suspended window pauses the table, saves its snapshot and flushes the save; quitting saves the snapshot. Autosave is also written on pause and cleared when a table ends.
 - **Rendering budget.** ~14 meshes (~30 detailed), one star cloud and one ember cloud, one shadow-casting light, the runtime's post chain per level.
@@ -305,7 +329,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 - The `voice` bus never had sources; there is no voice-over.
 - `session.stats.upperBonuses` increments on every score event after the bonus is earned rather than once, so the Lodge Keeper achievement is correct but the stat over-counts (kept: replays and the server validator depend on the rules as they are).
 - Journey stage cards show "n. Mastery" for mastery stages and just "n." otherwise; stage names appear in the accessible name and the status line.
-- On-platform there is one global `high-score` board for all modes; Journey wins and guests' boards are this device's tables.
+- The global `high-score` board covers classic offline modes. The separate `weekly-dice` board uses completed authoritative ranked duels. Hosted league rankings appear after the owner provisions that board.
 - Solo scores are client totals range-checked by `score-script.js` (accepted for this port); there is no server-side replay verification of posted scores.
 - The Blizzard Clock is enforced when a command or the once-a-second heartbeat arrives, so expiry can register up to one second late.
 - The old per-effect graphics overrides, render-scale slider and GPU summary line are gone: the runtime's Options choose a graphics level.
@@ -315,7 +339,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 
 ## Design intent not yet implemented
 
-- Platform achievements and hosted pass-and-play across devices (would need a refereeing server script).
+- Platform achievements.
 - Machine states `title`, `mode-select`, `reconnecting` driven by the UI so the state machine mirrors every screen.
 
 <!-- regional-localization:start -->
@@ -326,9 +350,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -338,4 +362,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+On engine 1.62.0 (host API minor 62), slow devices get the engine's resolution and quality budget at the lowest graphics levels. Memory limits are unset in the manifest, so gpu, mesh, image, heap and instance budgets follow the device and the level in play (a higher Options level does not raise them). The lodge stays well under the standing instance cap, so those ceilings are not raised. File textures fit the device's graphics level automatically (`engine.textures.fit` left on); the baked room maps are already within the quantum cap (512 px), and canvas pip faces are not fitted.

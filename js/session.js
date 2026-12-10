@@ -6,9 +6,9 @@
 import {
   createGame, applyCommand, serialize, deserialize, hashState, replay,
   checkScore, getHint, listLegalActions, canRoll, currentPlayer, rankPlayers,
-  playerWon, totalsBreakdown, enabledCategories,
+  playerWon, cardTotals,
 } from './rules.js';
-import { aiStep } from './ai.js';
+import { aiStep, advise, parOf } from './ai.js';
 
 export const MACHINE_STATES = [
   'boot', 'title', 'profile-ready', 'mode-select', 'preparing',
@@ -123,6 +123,7 @@ export class Session {
     }
     for (const e of r.events || []) {
       if (e.type === 'score') {
+        if (this.state.players[e.player].isAI) { this.emit({ type: 'game-event', event: e, state: this.state }); continue; }
         if (e.category === 'avalanche' && e.points > 0) this.stats.avalanches += 1;
         if (e.breakdown.bonus > 0) this.stats.upperBonuses += 1;
       }
@@ -202,7 +203,18 @@ export class Session {
   hint() {
     if (!this.def?.assists?.hints) return { error: 'hints-disabled' };
     if (!this.isHumanTurn()) return { error: 'not-your-turn' };
-    const h = getHint(this.state);
+    let h = getHint(this.state);
+    if (h && this.state.hasRolled) {
+      // Advice by expected value: when rolling again is better, its keepers are held.
+      const a = advise(this.state);
+      if (a.hold && a.points < parOf(a.category)) {
+        a.hold.forEach((want, index) => { if (want !== this.state.held[index]) this.toggleHold(index); });
+        const reasonKey = a.points > 0 ? '{cat} only scores {n}; one more roll may do better.' : 'Nothing scores yet — keep the promising dice and reroll.';
+        h = { action: 'roll', hold: a.hold, category: a.category, points: a.points, reasonKey, reason: reasonKey };
+      } else {
+        h = { action: 'score', category: a.category, points: a.points, reasonKey: '{cat} scores {n} right now.', reason: '{cat} scores {n} right now.' };
+      }
+    }
     if (h) this.emit({ type: 'hint', ...h });
     return h;
   }
@@ -230,7 +242,7 @@ export class Session {
   undoAllowed() {
     const top = this.undoStack[this.undoStack.length - 1];
     return !!this.def?.assists?.undo && !!top &&
-      this.state?.status === 'active' &&
+      this.state?.status === 'active' && !currentPlayer(this.state).isAI &&
       (this.machine === 'active' || this.machine === 'tutorial') &&
       this.commands.length > top.commands;
   }
@@ -300,8 +312,7 @@ export class Session {
     return {
       won, rankings, me,
       status: won ? 'won' : 'lost',
-      breakdown: totalsBreakdown(state.players[0].scores,
-        enabledCategories(state).map((c) => c.id)),
+      breakdown: cardTotals(state, 0),
     };
   }
 
@@ -363,6 +374,7 @@ export class Session {
       init: {
         seed: this.def.seed, players: this.def.players, mode: this.def.mode,
         contentId: this.def.id, rollsPerTurn: this.def.rollsPerTurn,
+        card: this.def.card, feverRounds: this.def.feverRounds,
         disabledCategories: this.def.disabledCategories,
         goal: this.def.goal, limits: this.def.limits, par: this.def.par,
         ranked: this.def.ranked, mechanics: this.def.mechanics,

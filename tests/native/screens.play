@@ -40,6 +40,10 @@ key Tab 1
 frames 3
 key Tab 1
 frames 3
+key Tab 1
+frames 3
+key Tab 1
+frames 3
 key Enter 1
 until 60 Open Options
 frames 10

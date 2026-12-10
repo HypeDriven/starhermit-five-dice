@@ -4,6 +4,7 @@ tests/
 tools/
 server.js
 spec.md
+todo.md
 coverart.png
 data/
 test-results/

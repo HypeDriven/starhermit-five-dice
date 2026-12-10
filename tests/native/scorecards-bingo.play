@@ -1,0 +1,64 @@
+# Bingo's positive marks, three-roll card, optional Fever Time and result.
+until 300 Five Dice
+frames 150
+click =Scorecards
+until 120 =Bingo
+click =Bingo
+until 120 Work through a nine-box card.
+click =Fever Time
+frames 10
+click =Solo
+until 240 Your turn · rolls left 3 · round 1 — Bingo
+frames 140
+click =Card
+frames 10
+key KeyR 1
+until 120 Score C3 · Open Snow
+click =Score C3 · Open Snow
+click =Card
+until 120 C3 ✓
+save bingo-marked-square
+until 120 Your turn · rolls left 3 · round 2 — Bingo
+key KeyR 1
+until 120 Score B1 · Even Shelf
+click =Score B1 · Even Shelf
+until 120 Your turn · rolls left 3 · round 3 — Bingo
+key KeyR 1
+click =Card
+until 120 Score B3 · Odd Shelf
+click =Score B3 · Odd Shelf
+until 120 Your turn · rolls left 4 · round 4 — Bingo
+expect Fever Time · one extra roll per player
+save bingo-fever-time
+key KeyR 1
+click =Card
+until 120 Score A1 · Kindling
+click =Score A1 · Kindling
+until 120 Your turn · rolls left 4 · round 5 — Bingo
+key KeyR 1
+click =Card
+until 120 Score A2 · Embers
+click =Score A2 · Embers
+until 120 Your turn · rolls left 4 · round 6 — Bingo
+key KeyR 1
+click =Card
+until 120 Score A3 · Flames
+click =Score A3 · Flames
+until 120 Your turn · rolls left 3 · round 7 — Bingo
+key KeyR 1
+click =Card
+until 120 Score B2 · Pair
+click =Score B2 · Pair
+until 120 Your turn · rolls left 3 · round 8 — Bingo
+key KeyR 1
+click =Card
+until 120 Score C1 · Triple Hearth
+click =Score C1 · Triple Hearth
+until 120 Your turn · rolls left 3 · round 9 — Bingo
+key KeyR 1
+click =Card
+until 120 Score C2 · Ridge Path
+click =Score C2 · Ridge Path
+until 240 Your card: upper
+expect Back to title
+save bingo-result

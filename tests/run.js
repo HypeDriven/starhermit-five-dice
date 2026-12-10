@@ -9,11 +9,11 @@ import {
   scoreCategory, totalsBreakdown, listLegalActions, previewScores, getHint,
   suggestHolds, rankPlayers, playerWon, compareResults, checkScore, canRoll,
   canHold, createStream, hashSeed, longestRun, faceCounts, CATEGORIES,
-  RULES_VERSION, DICE_COUNT,
+  RULES_VERSION, DICE_COUNT, cardTotals, isFeverRound,
 } from '../js/rules.js';
 import {
   validateContent, validateDef, JOURNEY, LESSONS, CHALLENGES, THEMES,
-  practiceDef, dailyForDate, findContent, CONTENT_VERSION,
+  practiceDef, scorecardDef, dailyForDate, findContent, CONTENT_VERSION,
 } from '../js/content.js';
 import { aiStep, AI_DIFFICULTIES } from '../js/ai.js';
 
@@ -181,6 +181,74 @@ test('bounds: hold index validated', () => {
   eq(applyCommand(s, cmd(s, 'hold', { index: 5 })).error, 'out-of-bounds');
   eq(applyCommand(s, cmd(s, 'hold', { index: -1 })).error, 'out-of-bounds');
   eq(applyCommand(s, cmd(s, 'hold', { index: 1.5 })).error, 'out-of-bounds');
+});
+
+test('scorecards: original and variant box counts, replay, and completion', () => {
+  const specs = [['american', 13], ['scandinavian', 15], ['maxi', 20], ['solitaire', 8], ['bingo', 9], ['stars', 8]];
+  for (const [card, boxes] of specs) {
+    const def = scorecardDef({ card, seed: 'variant-completion', fever: true });
+    const game = new Session(stubPlatform(), () => {});
+    game.startRound(def);
+    game.beginActive();
+    eq(Object.keys(game.state.players[0].scores).length, boxes, card);
+    for (let turn = 0; turn < def.players.length * boxes; turn++) {
+      game.dispatch({ type: 'roll' });
+      const category = listLegalActions(game.state).scoreable[0];
+      ok(category, card);
+      game.dispatch({ type: 'score', category });
+    }
+    eq(game.state.status, 'finished', card);
+    ok(game.verifyOwnReplay(), card);
+  }
+});
+
+test('scorecards: grouped hands, distinct straights, and line bonuses', () => {
+  eq(scoreCategory([2, 2, 4, 4, 4, 6], 'pair'), 8);
+  eq(scoreCategory([2, 2, 4, 4, 4, 6], 'nordic-house'), 16);
+  eq(scoreCategory([4, 4, 4, 4, 4, 4], 'nordic-house'), 0);
+  eq(scoreCategory([6, 6, 6, 6, 3, 3], 'tower'), 30);
+  eq(scoreCategory([1, 1, 3, 3, 6, 6], 'three-pairs'), 20);
+  eq(scoreCategory([1, 2, 3, 4, 5], 'low-straight'), 15);
+  eq(scoreCategory([1, 2, 3, 4, 5], 'high-straight'), 0);
+  eq(scoreCategory([6, 5, 4, 3, 2, 1], 'full-straight'), 21);
+  eq(scoreCategory([1, 2, 3, 4, 5], 'star-points'), 45);
+  eq(scoreCategory([4, 4, 5, 6, 6], 'star-cluster'), 25);
+  const bingo = createGame(scorecardDef({ card: 'bingo', aiOpponents: 0 }));
+  Object.assign(bingo.players[0].scores, { kindling: 1, embers: 2, flames: 3, pair: 4, 'open-snow': 15 });
+  deepEq(cardTotals(bingo, 0), { upper: 6, bonus: 20, lower: 19, grand: 45 });
+  bingo.players[0].scores.pair = 0;
+  eq(cardTotals(bingo, 0).bonus, 10, 'zero blocks a bingo line');
+});
+
+test('scorecards: Maxi uses a sixth die and each seat owns its roll reserve', () => {
+  let s = createGame(scorecardDef({ card: 'maxi', humans: 2, seed: 'maxi-bank' }));
+  s = mustApply(s, 'roll').state;
+  eq(s.dice.length, 6);
+  s = mustApply(s, 'hold', { index: 5 }).state;
+  eq(s.held[5], true);
+  s = mustApply(s, 'score', { category: 'open-snow' }).state;
+  eq(s.rollsLeft, 3, 'seat 2 has its own reserve');
+  s = mustApply(s, 'roll').state;
+  s = mustApply(s, 'roll').state;
+  s = mustApply(s, 'score', { category: 'open-snow' }).state;
+  eq(s.rollsLeft, 5, 'seat 1 receives its two saved rolls');
+  deepEq(s.players.map(({ bankedRolls }) => bankedRolls), [2, 1]);
+});
+
+test('Fever Time: rounds 4–6 give every seat an extra roll and end together', () => {
+  const def = scorecardDef({ card: 'american', humans: 2, fever: true, seed: 'fever' });
+  let s = createGame(def);
+  for (let round = 1; round <= 7; round++) {
+    for (let seat = 0; seat < 2; seat++) {
+      eq(s.round, round);
+      eq(s.current, seat);
+      const expected = round >= 4 && round <= 6;
+      eq(isFeverRound(s), expected);
+      eq(s.rollsLeft, expected ? 4 : 3);
+      s = mustApply(s, 'roll').state;
+      s = mustApply(s, 'score', { category: listLegalActions(s).scoreable[0] }).state;
+    }
+  }
 });
 
 // --- hints share the legal-action API ----------------------------------------------

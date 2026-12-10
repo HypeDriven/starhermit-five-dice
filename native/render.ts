@@ -144,8 +144,10 @@ function litMaterial(p: LitParams): Material {
 interface Tween { start: number; dur: number; ease: (t: number) => number; apply: (t: number) => void; done?: () => void; camera?: boolean }
 interface Die { group: Group; body: Mesh<Material[]>; marker: Mesh; home: Vector3; value: number }
 const dice: Die[] = [];
-for (let i = 0; i < DICE_COUNT; i++) {
+let activeDice = DICE_COUNT;
+for (let i = 0; i < DICE_COUNT + 1; i++) {
   const group = new Group();
+  group.visible = i < activeDice;
   const body = new Mesh(new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE), [] as Material[]);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -377,14 +379,14 @@ function stepTweens(): void {
     if (t >= 1) { tweens.splice(i, 1); tw.done?.(); }
   }
 }
-/** Pulls the camera back along its line of sight until all five dice home slots fit the stage's width. */
+/** Pulls the camera back until the whole dice tray fits the stage. */
 function fitAspect(): void {
   if (tweens.some((tw) => tw.camera)) return; // a preset transition owns the camera right now
   const preset = CAMERA_PRESETS[presetName] ?? CAMERA_PRESETS.standard!;
   const base = new Vector3(...preset.pos);
   const dir = base.clone().sub(camLook).normalize();
   const baseDist = base.distanceTo(camLook);
-  const halfW = DIE_SPREAD * 2 + 0.9;
+  const halfW = DIE_SPREAD * (activeDice - 1) / 2 + 0.9;
   const tanH = Math.tan((camera.fov / 2) * PI / 180) * (view.w / view.h);
   const dist = Math.max(baseDist, halfW / (tanH * 0.9));
   camera.position.copy(camLook).addScaledVector(dir, dist);
@@ -428,13 +430,20 @@ function orientFor(value: number, yaw: number): Quaternion {
 export interface DiceState { dice: number[]; held: boolean[] }
 /** Consume a rules snapshot; opts.animate tweens the change, opts.rolled names the dice that tumble. */
 export function updateState(state: DiceState, opts: { animate?: boolean; rolled?: number[] } = {}): void {
-  for (let i = 0; i < DICE_COUNT; i++) {
+  if (activeDice !== state.dice.length) {
+    activeDice = state.dice.length;
+    fitAspect();
+  }
+  for (let i = 0; i < dice.length; i++) {
     const die = dice[i]!;
+    die.group.visible = i < activeDice;
+    tweens = tweens.filter((tw) => (tw as Tween & { die?: number }).die !== i);
+    if (!die.group.visible) continue;
     const value = state.dice[i]!;
     const held = !!state.held[i];
-    const homePos = held ? new Vector3((i - 2) * DIE_SPREAD, DIE_SIZE / 2 + HELD_LIFT, -1.9) : die.home;
+    die.home.x = (i - (activeDice - 1) / 2) * DIE_SPREAD;
+    const homePos = held ? new Vector3(die.home.x, DIE_SIZE / 2 + HELD_LIFT, -1.9) : die.home;
     die.marker.visible = held;
-    tweens = tweens.filter((tw) => (tw as Tween & { die?: number }).die !== i);
     if (value !== die.value && value > 0) {
       die.value = value;
       const targetQuat = orientFor(value, deco.next() * PI * 2); // decoration stream only
@@ -476,8 +485,8 @@ export function pickDie(x: number, y: number, W: number, H: number): number | nu
   if (!renderer.camera) return null;
   pickNdc.set((x / W) * 2 - 1, -(y / H) * 2 + 1);
   raycaster.setFromCamera(pickNdc, camera);
-  dieBodies.length = dice.length;
-  for (let i = 0; i < dice.length; i++) dieBodies[i] = dice[i]!.body;
+  dieBodies.length = activeDice;
+  for (let i = 0; i < activeDice; i++) dieBodies[i] = dice[i]!.body;
   const hits = raycaster.intersectObjects(dieBodies, false);
   if (!hits.length) return null;
   const i = dice.findIndex((d) => d.body === hits[0]!.object);

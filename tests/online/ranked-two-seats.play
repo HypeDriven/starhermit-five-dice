@@ -1,0 +1,94 @@
+# viewport 960x1000
+# Two copies of this replay meet over the StarHermit local platform.
+until 900 =Online tables
+frames 75
+click =Online tables
+until 450 =Ranked table
+frames 10
+click =Ranked table
+until 2400 round 1 — Ranked table
+frames 30
+save ranked-table
+click =Card
+frames 12
+until 1800 Your turn · rolls left 3 · round 1 — Ranked table
+key KeyR 2
+until 300 Score Kindling
+click =Score Kindling
+frames 15
+until 1800 Your turn · rolls left 3 · round 2 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Embers
+click =Score Embers
+frames 15
+until 1800 Your turn · rolls left 3 · round 3 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Flames
+click =Score Flames
+frames 15
+until 1800 Your turn · rolls left 3 · round 4 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Timbers
+click =Score Timbers
+frames 15
+until 1800 Your turn · rolls left 3 · round 5 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Beams
+click =Score Beams
+frames 15
+until 1800 Your turn · rolls left 3 · round 6 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Peaks
+click =Score Peaks
+frames 15
+until 1800 Your turn · rolls left 3 · round 7 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Triple Hearth
+click =Score Triple Hearth
+frames 15
+until 1800 Your turn · rolls left 3 · round 8 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Grand Hearth
+click =Score Grand Hearth
+frames 15
+until 1800 Your turn · rolls left 3 · round 9 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Full Lodge
+click =Score Full Lodge
+frames 15
+until 1800 Your turn · rolls left 3 · round 10 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Ridge Path
+click =Score Ridge Path
+frames 15
+until 1800 Your turn · rolls left 3 · round 11 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Summit Trail
+click =Score Summit Trail
+frames 15
+until 1800 Your turn · rolls left 3 · round 12 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Avalanche
+click =Score Avalanche
+frames 15
+until 1800 Your turn · rolls left 3 · round 13 — Ranked table
+key KeyR 2
+click =Card
+until 300 Score Open Snow
+click =Score Open Snow
+frames 15
+until 1800 Your card: upper
+expect Back to online tables
+frames 50
+save ranked-result

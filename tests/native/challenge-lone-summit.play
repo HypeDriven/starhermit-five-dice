@@ -29,6 +29,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Embers
 frames 8
@@ -40,6 +42,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Flames
 frames 8
@@ -51,6 +55,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Timbers
 frames 8
@@ -62,6 +68,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Beams
 frames 8
@@ -73,6 +81,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Peaks
 frames 8
@@ -84,6 +94,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Triple Hearth
 frames 8
@@ -95,6 +107,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Grand Hearth
 frames 8
@@ -106,6 +120,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Full Lodge
 frames 8
@@ -117,6 +133,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Ridge Path
 frames 8
@@ -128,6 +146,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Summit Trail
 frames 8
@@ -139,6 +159,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Avalanche
 frames 8
@@ -150,6 +172,8 @@ key Digit1 1
 frames 4
 key KeyR 1
 frames 8
+click =Card
+frames 10
 frames 5
 click =Score Open Snow
 frames 8
