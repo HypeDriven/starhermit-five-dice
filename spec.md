@@ -11,7 +11,7 @@ Present tense: this document describes what the shipped game does today. Anythin
 | Genre | Turn-based dice / scorecard game (classic five-dice math, original names and setting) |
 | Players | 1–4 at a regular table, up to 8 in a championship, up to 16 in Survivor blitz |
 | Session | 8–20 rounds per player depending on the scorecard. A classic match takes 4–6 minutes against one AI. Survivor uses 90-second stages. |
-| Platforms | StarHermit engine 1.71.0 script game (host API 1.70): natively in the StarHermit client and in desktop and mobile browsers through the engine's web runtime (portrait and landscape); keyboard, mouse, touch, gamepad |
+| Platforms | StarHermit engine 1.72.0 script game (host API 1.71): natively in the StarHermit client and in desktop and mobile browsers through the engine's web runtime (portrait and landscape); keyboard, mouse, touch, gamepad |
 | Rendering | `starhermit:scene` lodge table (three.js-style scene graph) behind a `starhermit:ui` immediate-mode HUD; every play action also exists as a UI control |
 | Persistence | `starhermit:storage`: the progress save (device + the player's cloud slot), the game's options (synced with the account), the saved table and round history on the device |
 
@@ -19,7 +19,7 @@ Present tense: this document describes what the shipped game does today. Anythin
 
 | Path | Responsibility |
 |---|---|
-| `starhermit.txt` | Manifest: `name`, `description`, `owner`, `server=score-script.js`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.71.0`, `engine.minor=70`, `engine.capabilities=platform,storage,clipboard`, one `control.<action>` and `engine.gamepad.<action>` line per action, `engine.group.*` headings for Options |
+| `starhermit.txt` | Manifest: `name`, `description`, `owner`, `server=score-script.js`, `cover=cover.jpg`, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.72.0`, `engine.minor=71`, `engine.capabilities=platform,storage,clipboard`, one `control.<action>` and `engine.gamepad.<action>` line per action, `engine.group.*` headings for Options |
 | `native/main.ts` | Entry module: the overlay stack and flow, the round lifecycle, turn controls, AI pacing, countdown, results delay and clock heartbeat on the runtime's fixed steps, session-event presentation (sounds, captions, announcements, toasts, haptics, dice animation), progression and achievements, posting scores, input (actions, taps on the 3D dice), lifecycle (suspend/resume/quit) |
 | `native/screens.ts` | `starhermit:ui` built every frame: top bar, scorecard and table rails (or drawers), stage HUD (lesson banner, action tray, dice tray, countdown), title page over the key art, every dialog, toast and captions |
 | `native/render.ts` | The lodge scene on `starhermit:scene`: table, room, window, fireplace, embers, dice and their animation, camera presets, the look per graphics level, die picking |
@@ -270,7 +270,7 @@ Every player-facing string ships in nine locales: **en-US, en-GB, es-419, es-ES,
 
 | Feature | Status |
 |---|---|
-| Engine | Script game on the StarHermit engine 1.71.0 (`engine.minor=70`), capabilities `platform`, `storage`, `clipboard`; browsers load `index.html` (the engine's loader, pinned by hash on wiki.starhermit.com) |
+| Engine | Script game on the StarHermit engine 1.72.0 (`engine.minor=71`), capabilities `platform`, `storage`, `clipboard`; browsers load `index.html` (the engine's loader, pinned by hash on wiki.starhermit.com) |
 | Player | `starhermit:platform` `player()`: the display name in the status line and Profile & Scores; guests edit a local display name (≤20 chars) kept on the device |
 | Sign-in / invite | Guests see **Sign in with StarHermit** on the title (`requestSignIn`); signed-in players **Invite a friend** (copies `inviteLink()` to the clipboard). Signing out mid-session toasts that progress keeps saving on this device |
 | Cloud save | The progress document (`v`, `rev`, journey, challenges, achievements, totals, streakDays, bestDaily) is the game's `saves` save (schema 1): on the device and, signed in, in the account slot. A conflict between devices merges both (larger of each lifetime total, union of cleared stages/challenges, achievements with the earliest unlock, active days, the better best score and stars, `rev` above both); the account's copy replacing the device's is merged in the same way. The browser build's cloud save (the JS SDK's `saveJSON` of the same document, key `game:<slug>`) shows as foreign: it is read, merged into this device's progress and replaced once (`replaceForeign`). Guests' old browser `localStorage` progress cannot be migrated |
@@ -350,9 +350,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.71.0
+## Engine 1.72.0
 
-Browser play uses the StarHermit 1.71.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.72.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -362,4 +362,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.71.0 (host API minor 70), slow devices get the engine's resolution and quality budget at the lowest graphics levels. Memory limits are unset in the manifest, so gpu, mesh, image, heap and instance budgets follow the device and the level in play (a higher Options level does not raise them). The lodge stays well under the standing instance cap, so those ceilings are not raised. File textures fit the device's graphics level automatically (`engine.textures.fit` left on); the baked room maps are already within the quantum cap (512 px), and canvas pip faces are not fitted.
+On engine 1.72.0 (host API minor 71), slow devices get the engine's resolution and quality budget at the lowest graphics levels. Memory limits are unset in the manifest, so gpu, mesh, image, heap and instance budgets follow the device and the level in play (a higher Options level does not raise them). The lodge stays well under the standing instance cap, so those ceilings are not raised. File textures fit the device's graphics level automatically (`engine.textures.fit` left on); the baked room maps are already within the quantum cap (512 px), and canvas pip faces are not fitted.
